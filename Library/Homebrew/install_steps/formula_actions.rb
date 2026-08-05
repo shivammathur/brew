@@ -156,15 +156,19 @@ module Homebrew
         php_basename = File.basename(run_command_output(context_path("bin")/"php-config", "--extension-dir").strip)
         (pecl_path/php_basename).mkpath
 
-        version_major_minor = context_version_major_minor
-        raise ArgumentError, "PHP configuration requires a version" if version_major_minor.nil?
+        php_config_path = run_command_output(
+          context_path("bin")/"php", "-n", "-r", "echo PHP_CONFIG_FILE_PATH;"
+        ).strip
+        raise ArgumentError, "PHP configuration requires a config path" if php_config_path.blank?
 
-        pear_dir = (context_name == "php") ? "pear" : "pear@#{version_major_minor}"
+        php_config_name = File.basename(php_config_path)
+        config_path = context_path("etc")/"php"/php_config_name
+        pear_dir = context_name.to_s.include?("@") ? "pear@#{php_config_name}" : "pear"
         pear_path = HOMEBREW_PREFIX/"share"/pear_dir
         FileUtils.cp_r "#{pear_prefix}/.", pear_path
         php_ext_dir = context_path("opt_prefix")/"lib/php"/php_basename
         {
-          "php_ini"  => context_path("etc")/"php/#{version_major_minor}/php.ini",
+          "php_ini"  => config_path/"php.ini",
           "php_dir"  => pear_path,
           "doc_dir"  => pear_path/"doc",
           "ext_dir"  => pecl_path/php_basename,
@@ -180,19 +184,22 @@ module Homebrew
           run_command context_path("bin")/"pear", "config-set", key, value, "system"
         end
         run_command context_path("bin")/"pear", "update-channels"
-        return if context_name == "php"
 
-        ext_config_path = context_path("etc")/"php/#{version_major_minor}/conf.d/ext-opcache.ini"
-        ext_config_path.dirname.mkpath
-        zend_extension_line = %Q(zend_extension="#{php_ext_dir}/opcache.so")
-        if ext_config_path.exist?
-          require "utils/inreplace"
-          Utils::Inreplace.inreplace(ext_config_path, /^\s*zend_extension\s*=.*$/, zend_extension_line)
-        else
-          ext_config_path.atomic_write <<~INI
-            [opcache]
-            #{zend_extension_line}
-          INI
+        php_ext_dir.glob("*.so").sort.each do |extension_path|
+          extension = extension_path.basename(".so").to_s
+          extension_type = (extension == "opcache") ? "zend_extension" : "extension"
+          extension_line = %Q(#{extension_type}="#{extension_path}")
+          ext_config_path = config_path/"conf.d/ext-#{extension}.ini"
+          ext_config_path.dirname.mkpath
+          if ext_config_path.exist?
+            require "utils/inreplace"
+            Utils::Inreplace.inreplace(ext_config_path, /^\s*#{extension_type}\s*=.*$/, extension_line)
+          else
+            ext_config_path.atomic_write <<~INI
+              [#{extension}]
+              #{extension_line}
+            INI
+          end
         end
       end
 

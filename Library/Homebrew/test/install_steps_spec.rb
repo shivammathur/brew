@@ -1072,10 +1072,15 @@ RSpec.describe Homebrew::InstallSteps do
       FileUtils.chmod 0600, [pear_prefix/".channels/pear.php.net.reg", pear_prefix/".channels/.alias/pear.txt",
                              pear_prefix/".depdblock"]
       (homebrew_prefix/"share").mkpath
+      (root/"opt/php@8.4/lib/php/20240924").mkpath
+      (root/"opt/php@8.4/lib/php/20240924/opcache.so").write ""
       File.symlink root/"missing-pecl", root/"prefix/pecl"
       allow(runner).to receive(:run_command_output)
         .with(root/"prefix/bin/php-config", "--extension-dir")
         .and_return("/usr/local/lib/php/20240924\n")
+      allow(runner).to receive(:run_command_output)
+        .with(root/"prefix/bin/php", "-n", "-r", "echo PHP_CONFIG_FILE_PATH;")
+        .and_return("/usr/local/etc/php/8.4\n")
       allow(runner).to receive(:run_command)
     end
 
